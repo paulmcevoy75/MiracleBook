@@ -203,6 +203,29 @@ class AndroidPlatform(private val act: ComponentActivity) : Platform {
     override fun writeText(rel: String, text: String) { File(root, rel).writeText(text) }
     override fun deleteFile(rel: String) { File(root, rel).delete() }
     override fun absolutePath(rel: String) = File(root, rel).absolutePath
+    private val pdfsLauncher = act.registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) Thread {
+            for (uri in uris) importUri(uri)
+        }.start()
+    }
+    private val folderLauncher = act.registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
+        if (tree != null) Thread {
+            fun walk(d: androidx.documentfile.provider.DocumentFile) {
+                for (f in d.listFiles().sortedBy { it.name?.lowercase() ?: "" }) {
+                    if (f.isDirectory) walk(f)
+                    else if ((f.name ?: "").lowercase().endsWith(".pdf")) importUri(f.uri, f.name)
+                }
+            }
+            androidx.documentfile.provider.DocumentFile.fromTreeUri(act, tree)?.let { walk(it) }
+        }.start()
+    }
+    private fun importUri(uri: Uri, nameHint: String? = null) {
+        val name = nameHint ?: displayName(uri)
+        val rel = "pdfs/${newId()}.pdf"
+        runCatching { copyIn(uri, rel) }.onSuccess { act.runOnUiThread { onPdf?.invoke(PickedFile(name, rel)) } }
+    }
+    override fun pickPdfs(onPicked: (PickedFile) -> Unit) { onPdf = onPicked; pdfsLauncher.launch(arrayOf("application/pdf")) }
+    override fun pickPdfFolder(onPicked: (PickedFile) -> Unit) { onPdf = onPicked; folderLauncher.launch(null) }
     override fun pickPdf(onPicked: (PickedFile) -> Unit) { onPdf = onPicked; pdfLauncher.launch(arrayOf("application/pdf")) }
     override fun pickText(onText: (String) -> Unit) { onTxt = onText; txtLauncher.launch(arrayOf("text/*", "application/json", "application/csv", "application/octet-stream")) }
     override fun pickAudio(onPicked: (PickedFile) -> Unit) { onAudio = onPicked; audioLauncher.launch(arrayOf("audio/*")) }

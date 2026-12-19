@@ -11,8 +11,8 @@ android {
         applicationId = "com.miraclebook.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 5
-        versionName = "1.3"
+        versionCode = 6
+        versionName = "1.4"
     }
     signingConfigs {
         create("release") {
@@ -39,5 +39,6 @@ dependencies {
     implementation(project(":shared"))
     implementation("androidx.activity:activity-compose:1.10.1")
     implementation("com.tom-roush:pdfbox-android:2.0.27.0")
+    implementation("androidx.documentfile:documentfile:1.0.1")
     implementation("com.google.mlkit:text-recognition:16.0.1")
 }

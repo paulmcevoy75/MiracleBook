@@ -289,6 +289,31 @@ class DesktopPlatform : Platform {
         src.copyTo(File(root, rel), overwrite = true)
         onPicked(PickedFile(src.name, rel))
     }
+    private fun copyPdfs(files: List<File>, onPicked: (PickedFile) -> Unit) {
+        Thread {
+            for (src in files) {
+                val rel = "pdfs/${newId()}.pdf"
+                runCatching { src.copyTo(File(root, rel), overwrite = true) }.onSuccess {
+                    javax.swing.SwingUtilities.invokeLater { onPicked(PickedFile(src.name, rel)) }
+                }
+            }
+        }.start()
+    }
+    override fun pickPdfs(onPicked: (PickedFile) -> Unit) {
+        val d = FileDialog(null as Frame?, "Choose one or more PDFs (Ctrl/Shift-click for many)", FileDialog.LOAD)
+        d.isMultipleMode = true
+        d.setFilenameFilter { _, n -> n.lowercase().endsWith(".pdf") }
+        d.isVisible = true
+        copyPdfs(d.files.filter { it.name.lowercase().endsWith(".pdf") }, onPicked)
+    }
+    override fun pickPdfFolder(onPicked: (PickedFile) -> Unit) {
+        val c = javax.swing.JFileChooser()
+        c.dialogTitle = "Choose a folder of PDFs (sub-folders are included)"
+        c.fileSelectionMode = javax.swing.JFileChooser.DIRECTORIES_ONLY
+        if (c.showOpenDialog(null) != javax.swing.JFileChooser.APPROVE_OPTION) return
+        val pdfs = c.selectedFile.walkTopDown().filter { it.isFile && it.name.lowercase().endsWith(".pdf") }.sortedBy { it.name.lowercase() }.toList()
+        copyPdfs(pdfs, onPicked)
+    }
     override fun pickText(onText: (String) -> Unit) {
         val src = choose("Choose a CSV, JSON or text file", listOf(".csv", ".txt", ".tsv", ".json")) ?: return
         onText(src.readText())

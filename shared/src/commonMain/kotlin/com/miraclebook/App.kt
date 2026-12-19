@@ -78,29 +78,37 @@ fun HomeScreen(lib: Library, platform: Platform, go: (Screen) -> Unit) {
     var query by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var panel by remember { mutableStateOf("") }
-    fun import(fakebook: Boolean) {
-        platform.pickPdf { f ->
-            scope.launch {
-                busy = true
-                val n = withContext(Dispatchers.Default) { platform.pdf.pageCount(f.file) }
-                lib.addBook(f.displayName.removeSuffix(".pdf").removeSuffix(".PDF"), f.file, n, fakebook)
-                busy = false
-            }
+    var pending by remember { mutableStateOf(0) }
+    var added by remember { mutableStateOf(0) }
+    var skipped by remember { mutableStateOf(0) }
+    fun addPicked(f: PickedFile, fakebook: Boolean) {
+        scope.launch {
+            val name = f.displayName.replace(Regex("(?i)\\.pdf$"), "")
+            if (lib.data.books.any { it.name == name }) { platform.deleteFile(f.file); skipped++; return@launch }   // already imported
+            pending++
+            val n = withContext(Dispatchers.Default) { runCatching { platform.pdf.pageCount(f.file) }.getOrDefault(0) }
+            if (n > 0) { lib.addBook(name, f.file, n, fakebook); added++ } else platform.deleteFile(f.file)
+            pending--
         }
     }
+    fun import(fakebook: Boolean) { added = 0; skipped = 0; platform.pickPdfs { addPicked(it, fakebook) } }
+    fun importFolder() { added = 0; skipped = 0; platform.pickPdfFolder { addPicked(it, true) } }
     Column(Modifier.fillMaxSize()) {
         Bar("MiracleBook", null) {
             TextButton(onClick = { go(Screen.Settings) }) { Text("Settings") }
         }
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Button(onClick = { import(false) }) { Text("Import song PDF") }
-            Button(onClick = { import(true) }) { Text("Import fakebook") }
+            Button(onClick = { import(false) }) { Text("Import song PDFs") }
+            Button(onClick = { import(true) }) { Text("Import fakebooks") }
+            Button(onClick = { importFolder() }) { Text("Import folder") }
+            if (pending > 0 || added > 0 || skipped > 0)
+                Text(if (pending > 0) "Importing... $added done, $pending left" else "Imported $added" + if (skipped > 0) ", skipped $skipped already in library" else "")
             Button(onClick = { go(Screen.Scanner) }) { Text("Scan") }
             OutlinedButton(onClick = { go(Screen.Setlists) }) { Text("Setlists") }
             OutlinedButton(onClick = { go(Screen.Folders) }) { Text("Parts folders") }
             if (lib.settings.showTuner) OutlinedButton(onClick = { panel = if (panel == "tuner") "" else "tuner" }) { Text("Tuner") }
             OutlinedButton(onClick = { panel = if (panel == "piano") "" else "piano" }) { Text("Piano") }
-            if (busy) CircularProgressIndicator(Modifier.size(32.dp))
+            if (busy || pending > 0) CircularProgressIndicator(Modifier.size(32.dp))
         }
         when (panel) {
             "tuner" -> TunerPanel(lib, platform) { panel = "" }

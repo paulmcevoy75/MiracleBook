@@ -157,6 +157,10 @@ interface Platform {
     /** Lets the user choose a PDF; it is copied into app storage and reported back. */
     fun pickPdf(onPicked: (PickedFile) -> Unit)
     fun pickText(onText: (String) -> Unit)
+    /** Several PDFs at once; onPicked is called once per file as each is copied in. */
+    fun pickPdfs(onPicked: (PickedFile) -> Unit)
+    /** A whole folder (and its sub-folders): every PDF in it is copied in, onPicked called once per file. */
+    fun pickPdfFolder(onPicked: (PickedFile) -> Unit)
     fun pickAudio(onPicked: (PickedFile) -> Unit)
     /** Lets the user choose a SoundFont (.sf2); its bytes come back (read off the main thread if large). */
     fun pickSoundFont(onBytes: (String, ByteArray) -> Unit)
