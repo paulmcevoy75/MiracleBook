@@ -30,4 +30,13 @@ class IndexParserTest {
         // printed 5 -> song 1 sits on pdf index 5, so offset = 5 - (5-1) = 1
         assertEquals(1, off)
     }
+    @Test fun tipTiming() {
+        var t = TipState()
+        for (d in 1L..4L) t = t.used(d).used(d)
+        assertEquals(false, t.due(4))
+        t = t.used(5)
+        assertEquals(true, t.due(5))
+        assertEquals(false, t.copy(laterDay = 65).due(64))
+        assertEquals(false, t.copy(stopped = true).due(500))
+    }
 }

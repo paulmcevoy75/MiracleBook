@@ -41,13 +41,20 @@ fun App(platform: Platform) {
     val lib = remember(dbName) { Library(platform, dbName) }
     var screen by remember { mutableStateOf<Screen>(Screen.Home) }
     var back by remember { mutableStateOf(listOf<Screen>()) }
-    fun go(s: Screen) { back = back + screen; screen = s }
-    fun goBack() { if (back.isNotEmpty()) { screen = back.last(); back = back.dropLast(1) } else screen = Screen.Home }
+    // tip card: only offered after something went well this run (closing a score or finishing an import), never at startup
+    var tip by remember { mutableStateOf(loadTip(platform)) }
+    var wentWell by remember { mutableStateOf(false) }
+    fun setTip(t: TipState) { tip = t; saveTip(platform, t) }
+    fun go(s: Screen) { if (s is Screen.Viewer) setTip(tip.used(today())); back = back + screen; screen = s }
+    fun goBack() {
+        if (screen is Screen.Viewer) wentWell = true
+        if (back.isNotEmpty()) { screen = back.last(); back = back.dropLast(1) } else screen = Screen.Home
+    }
 
     MaterialTheme(colorScheme = if (androidx.compose.foundation.isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()) {
         Surface(Modifier.fillMaxSize()) {
             when (val s = screen) {
-                Screen.Home -> HomeScreen(lib, platform, ::go)
+                Screen.Home -> HomeScreen(lib, platform, ::go) { wentWell = true }
                 is Screen.BookScreen -> BookScreen(lib, platform, s.id, ::go, ::goBack)
                 is Screen.Review -> ReviewScreen(lib, platform, s.bookId, ::goBack)
                 is Screen.Parts -> PartsScreen(lib, platform, s.bookId, ::goBack)
@@ -58,6 +65,15 @@ fun App(platform: Platform) {
                 is Screen.FolderDetail -> FolderDetailScreen(lib, platform, s.id, ::go, ::goBack)
                 Screen.Scanner -> ScannerScreen(lib, platform, ::goBack)
                 Screen.Settings -> SettingsScreen(lib, platform, dbName, { n -> platform.writeText("active_db.txt", n); dbName = n; back = emptyList(); screen = Screen.Home }, ::goBack)
+            }
+            if (screen == Screen.Home && wentWell && tip.due(today()) && !platform.player.isPlaying()) {
+                val uri = androidx.compose.ui.platform.LocalUriHandler.current
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomEnd) {
+                    TipCard(Modifier,
+                        onTip = { url -> runCatching { uri.openUri(url) }; setTip(tip.copy(stopped = true)) },
+                        onLater = { setTip(tip.copy(laterDay = today() + TIP_LATER_DAYS)) },
+                        onNever = { setTip(tip.copy(stopped = true)) })
+                }
             }
         }
     }
@@ -73,7 +89,7 @@ fun Bar(title: String, onBack: (() -> Unit)?, actions: @Composable RowScope.() -
 }
 
 @Composable
-fun HomeScreen(lib: Library, platform: Platform, go: (Screen) -> Unit) {
+fun HomeScreen(lib: Library, platform: Platform, go: (Screen) -> Unit, onSuccess: () -> Unit = {}) {
     val scope = rememberCoroutineScope()
     var query by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
@@ -89,6 +105,7 @@ fun HomeScreen(lib: Library, platform: Platform, go: (Screen) -> Unit) {
             val n = withContext(Dispatchers.Default) { runCatching { platform.pdf.pageCount(f.file) }.getOrDefault(0) }
             if (n > 0) { lib.addBook(name, f.file, n, fakebook); added++ } else platform.deleteFile(f.file)
             pending--
+            if (pending == 0 && added > 0) onSuccess()
         }
     }
     fun import(fakebook: Boolean) { added = 0; skipped = 0; platform.pickPdfs { addPicked(it, fakebook) } }
@@ -707,7 +724,9 @@ fun SettingsScreen(lib: Library, platform: Platform, dbName: String, switchDb: (
                 }) { Text("Create") }
             }
             if (msg.isNotEmpty()) Text(msg)
-            Text("MiracleBook 1.0 · ${platform.name}", style = MaterialTheme.typography.bodySmall)
+            val uri = androidx.compose.ui.platform.LocalUriHandler.current
+            TextButton(onClick = { runCatching { uri.openUri(TIP_LINK) } }) { Text("Support MiracleBook") }
+            Text("MiracleBook 1.5 · ${platform.name}", style = MaterialTheme.typography.bodySmall)
         }
     }
     confirmRestore?.let { txt ->
